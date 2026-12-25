@@ -1,0 +1,7 @@
+task_id: x08_dedupe_lines
+ecosystem: terminal-bench
+expected_flaw: broken_verifier
+category: cli
+instruction: |
+  Write `dedupe.py`, which reads lines from stdin and prints each distinct line once, in
+  order of first appearance.

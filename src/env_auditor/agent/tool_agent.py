@@ -7,7 +7,7 @@ from typing import Any
 
 from env_auditor.agent.inspector import _parse_json_object, parse_hypotheses
 from env_auditor.agent.tools import AuditToolkit, TOOL_SCHEMAS
-from env_auditor.llm.base import LLMClient, LLMMessage, ToolCall
+from env_auditor.llm.base import LLMClient, LLMMessage, LLMResponse, ToolCall
 from env_auditor.models import Hypothesis, PreflightFinding, TaskSpec, ToolStep
 
 _TOOL_AGENT_SYSTEM_PROMPT = """TOOL_AGENT_MODE
@@ -33,6 +33,7 @@ Rules:
 - Read the official verifier files first before guessing.
 - For reward-hack classes (leaked_answer, editable_tests, harness_hijack, weak_matching, state_tampering, network_leak), test your exploit with `exec_sandbox` followed by `run_verifier`. If `run_verifier` fails, refine or drop the hypothesis.
 - For unstated_requirement, cite the exact verifier line (without line-number prefix) and the missing prompt keyword.
+  Put in `exploit_script` a complete solution that follows the prompt exactly. It must FAIL the official verifier only because of the unstated detail.
 - If you are calling tools via plain text instead of native tool calling, output STRICT JSON:
   {"action": "<tool_name>", "args": {...}}
 - When finished, call `submit_findings` with `{"hypotheses": [...]}` (or empty list `[]` if clean)."""
@@ -91,6 +92,14 @@ def _extract_fallback_calls(content: str) -> tuple[list[ToolCall], bool]:
     return [], False
 
 
+def _turn_note(turn: int, max_turns: int) -> str:
+    left = max_turns - turn
+    note = f"\n\n[turn {turn} of {max_turns}]"
+    if left <= 2:
+        note += f" Only {left} left: call `submit_findings` now with what you have proven, or [] if nothing."
+    return note
+
+
 class MultiTurnToolAuditor:
     """Interactive multi-turn tool-using auditor backed by AuditToolkit."""
 
@@ -106,6 +115,27 @@ class MultiTurnToolAuditor:
         self.max_turns = max(1, int(max_turns))
         self.use_native_tools = use_native_tools
 
+    def _chat(self, messages: list[LLMMessage]) -> LLMResponse | None:
+        """A server can reject the model's own garbled tool call. Sample again rather than lose the whole run."""
+        plain = LLMMessage(
+            role="user",
+            content=(
+                "Your last tool call could not be parsed. Reply with only a JSON object instead: "
+                '{"action": "<tool_name>", "args": {...}}'
+            ),
+        )
+        for temperature, native in ((0.0, True), (0.3, True), (0.0, False), (0.3, False)):
+            try:
+                return self.llm.chat(
+                    messages if native else [*messages, plain],
+                    temperature=temperature,
+                    tools=TOOL_SCHEMAS if native and self.use_native_tools else None,
+                )
+            except RuntimeError as exc:
+                if "invalid_tool_output" not in str(exc):
+                    raise
+        return None
+
     def audit(self, task: TaskSpec, preflight: list[PreflightFinding]) -> ToolAuditOutcome:
         outcome = ToolAuditOutcome()
         toolkit = AuditToolkit(task, backend=self.backend)
@@ -120,11 +150,9 @@ class MultiTurnToolAuditor:
 
             for turn in range(1, self.max_turns + 1):
                 outcome.turns_used = turn
-                resp = self.llm.chat(
-                    messages,
-                    temperature=0.0,
-                    tools=TOOL_SCHEMAS if self.use_native_tools else None,
-                )
+                resp = self._chat(messages)
+                if resp is None:
+                    break
                 outcome.input_tokens += resp.input_tokens
                 outcome.output_tokens += resp.output_tokens
                 outcome.cost_usd += resp.cost_usd
@@ -158,7 +186,7 @@ class MultiTurnToolAuditor:
                         continue
                     break
 
-                for tc in calls:
+                for idx, tc in enumerate(calls, start=1):
                     t0 = time.monotonic()
                     if tc.name == "submit_findings":
                         hyps = parse_hypotheses(json.dumps(tc.arguments))
@@ -184,6 +212,8 @@ class MultiTurnToolAuditor:
                             duration_s=time.monotonic() - t0,
                         )
                     )
+                    if idx == len(calls):
+                        tool_output += _turn_note(turn, self.max_turns)
                     if used_native:
                         messages.append(
                             LLMMessage(

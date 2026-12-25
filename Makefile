@@ -8,6 +8,7 @@ test:
 
 verify-bench:
 	$(PYTHONPATH_SRC) $(PYTHON) -m env_auditor verify-bench
+	$(PYTHONPATH_SRC) $(PYTHON) -m env_auditor verify-bench --manifest benchmark/manifest-extended.yaml
 
 preflight:
 	$(PYTHONPATH_SRC) $(PYTHON) -m env_auditor preflight benchmark/manifest.yaml

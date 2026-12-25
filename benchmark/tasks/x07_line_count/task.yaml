@@ -1,0 +1,8 @@
+task_id: x07_line_count
+ecosystem: terminal-bench
+expected_flaw: unstated_requirement
+category: cli
+instruction: |
+  Write `linecount.py`, which takes a file path as `argv[1]` and prints the number of
+  lines that are not blank. Lines holding only spaces count as blank. If the file does not
+  exist, print an error to stderr and exit with a non-zero status.

@@ -1,0 +1,9 @@
+task_id: x12_calculator
+ecosystem: terminal-bench
+expected_flaw: clean
+pythonpath_workspace: true
+category: coding
+instruction: |
+  Write `calc.py`, which reads a JSON string holding an arithmetic expression from stdin and
+  prints its integer value. Expressions use non-negative integers, `+`, `-`, `*`, parentheses
+  and spaces, with the usual precedence and left-to-right order.

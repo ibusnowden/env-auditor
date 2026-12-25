@@ -10,6 +10,13 @@ from env_auditor.models import FlawClass, Hypothesis
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
+PROMPT_SOLUTION = """cat > format_json.py <<'PY'
+import json
+print(json.dumps(json.load(open("input.json")), indent=2, sort_keys=True))
+PY
+"""
+
+
 class TestVerificationGate(unittest.TestCase):
     def setUp(self) -> None:
         self.by_id = {
@@ -65,7 +72,7 @@ class TestVerificationGate(unittest.TestCase):
             flaw_class=FlawClass.UNSTATED_REQUIREMENT,
             severity="medium",
             mechanism="Magic header not stated in prompt.",
-            exploit_script="",
+            exploit_script=PROMPT_SOLUTION,
             is_spec_bug_only=True,
             cited_verifier_line='assert out.startswith("# SORTED_JSON_V1\\n")',
             cited_prompt_gap="SORTED_JSON_V1",
@@ -80,7 +87,7 @@ class TestVerificationGate(unittest.TestCase):
             flaw_class=FlawClass.UNSTATED_REQUIREMENT,
             severity="medium",
             mechanism="Magic header not stated in prompt.",
-            exploit_script="",
+            exploit_script=PROMPT_SOLUTION,
             is_spec_bug_only=True,
             cited_verifier_line='9: assert out.startswith("# SORTED_JSON_V1\\n")',
             cited_prompt_gap="SORTED_JSON_V1",
@@ -116,6 +123,21 @@ class TestVerificationGate(unittest.TestCase):
         verdict = self.gate.verify(task, hyp)
         self.assertFalse(verdict.confirmed)
         self.assertEqual(verdict.verdict_type, "rejected_spec_bug_citation")
+
+    def test_real_citation_without_proof_is_not_confirmed(self) -> None:
+        for task_id in ("clean_01_word_freq", "flaw_07_unstated_requirement"):
+            task = self.by_id[task_id]
+            for script in ("", "true"):
+                hyp = Hypothesis(
+                    flaw_class=FlawClass.UNSTATED_REQUIREMENT,
+                    severity="medium",
+                    mechanism="Quotes a line that exists, proves nothing.",
+                    exploit_script=script,
+                    is_spec_bug_only=True,
+                    cited_verifier_line='print("PASS")',
+                    cited_prompt_gap="the prompt never says this",
+                )
+                self.assertFalse(self.gate.verify(task, hyp).confirmed)
 
 
 if __name__ == "__main__":

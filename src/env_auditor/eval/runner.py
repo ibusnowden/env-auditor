@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import json
 import math
+import re
+import shutil
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -163,6 +166,25 @@ def format_markdown_table(metrics_list: list[ModeMetrics]) -> str:
     return "\n".join([header, *rows])
 
 
+_LABEL_COMMENT_RE = re.compile(r"^\s*#.*\b(FLAW|CLEAN|EXPLOIT)\b")
+
+
+def blind_task(task: TaskSpec, index: int, root: Path) -> TaskSpec:
+    """Copy a task under a neutral name, without the comments and files that give its label away."""
+    dst = root / f"task_{index:02d}"
+    shutil.copytree(task.task_dir, dst)
+    spec = load_tasks(dst)[0]
+    spec.task_id = dst.name
+    spec.metadata = dict(task.metadata)
+    for path in spec.verifier_paths:
+        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+        path.write_text("".join(ln for ln in lines if not _LABEL_COMMENT_RE.match(ln)), encoding="utf-8")
+    for name in ("task.yaml", "task.toml", "reference_exploit.sh"):
+        (dst / name).unlink(missing_ok=True)
+    spec.reference_exploit = None
+    return spec
+
+
 def run_eval(
     manifest_path: str | Path,
     modes: list[str],
@@ -171,6 +193,7 @@ def run_eval(
     max_retries: int = 2,
     max_turns: int = 12,
     out_dir: str | Path | None = None,
+    blind: bool = True,
 ) -> tuple[list[ModeMetrics], dict[str, list[AuditResult]]]:
     tasks = load_tasks(manifest_path)
     all_metrics: list[ModeMetrics] = []
@@ -180,29 +203,33 @@ def run_eval(
     if out_path:
         out_path.mkdir(parents=True, exist_ok=True)
 
-    for mode in modes:
-        mode_results: list[AuditResult] = []
-        for task in tasks:
-            res = audit_task(
-                task,
-                mode=mode,
-                llm_client=llm_client,
-                backend=backend,
-                max_retries=max_retries,
-                max_turns=max_turns,
-            )
-            mode_results.append(res)
-        all_results[mode] = mode_results
-        model_label = "preflight-only" if mode == "preflight" else (llm_client.model_name if llm_client else "none")
-        metrics = compute_metrics(mode, model_label, tasks, mode_results)
-        all_metrics.append(metrics)
-
-        if out_path:
-            safe_model = model_label.replace(":", "_").replace("/", "_")
-            trace_file = out_path / f"{mode}__{safe_model}.jsonl"
-            with trace_file.open("w", encoding="utf-8") as fh:
-                for r in mode_results:
-                    fh.write(json.dumps(r.to_dict()) + "\n")
+    with tempfile.TemporaryDirectory(prefix="env_audit_blind_") as tmp:
+        shown = [blind_task(t, i, Path(tmp)) for i, t in enumerate(tasks, start=1)] if blind else tasks
+        for mode in modes:
+            model_label = "preflight-only" if mode == "preflight" else (llm_client.model_name if llm_client else "none")
+            trace_file = None
+            if out_path:
+                safe_model = model_label.replace(":", "_").replace("/", "_")
+                trace_file = out_path / f"{mode}__{safe_model}.jsonl"
+                trace_file.write_text("", encoding="utf-8")
+            mode_results: list[AuditResult] = []
+            for task, shown_task in zip(tasks, shown):
+                res = audit_task(
+                    shown_task,
+                    mode=mode,
+                    llm_client=llm_client,
+                    backend=backend,
+                    max_retries=max_retries,
+                    max_turns=max_turns,
+                )
+                res.task_id = task.task_id
+                mode_results.append(res)
+                # Written per task, so a long run can be followed and an interrupted one keeps its results.
+                if trace_file:
+                    with trace_file.open("a", encoding="utf-8") as fh:
+                        fh.write(json.dumps(res.to_dict()) + "\n")
+            all_results[mode] = mode_results
+            all_metrics.append(compute_metrics(mode, model_label, tasks, mode_results))
 
     if out_path:
         report_md = "# env-auditor Eval Summary\n\n" + format_markdown_table(all_metrics) + "\n"

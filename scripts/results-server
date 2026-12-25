@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Read-only web page and JSON API for audit results, on localhost only.
+
+    scripts/results-server [port]        default 8090
+
+    /                 page, refreshes itself while a run is going
+    /api/results      every run: score so far and one record per task, with exploits and tool traces
+"""
+
+import json
+import re
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+RESULTS = REPO / "experiments" / "results"
+
+PAGE = """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>env-auditor results</title><style>
+:root{color-scheme:light dark}body{font:15px/1.5 system-ui,sans-serif;max-width:1000px;margin:2rem auto;padding:0 1rem}
+h2{margin:2rem 0 .25rem;font-size:1.1rem}table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:.4rem .6rem;border-bottom:1px solid #8884;vertical-align:top}
+.ok{color:light-dark(#176b35,#6fd695)}.bad{color:light-dark(#a8281d,#ff9c90)}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#8881;padding:.6rem;border-radius:4px}summary{cursor:pointer}</style>
+<h1>env-auditor results</h1><p id="state">Loading…</p><main></main><script>
+const el=(t,text,cls)=>{const e=document.createElement(t);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
+let last="";
+async function load(){
+ let text;try{text=await(await fetch("api/results")).text()}catch{state.textContent="Server not reachable.";return}
+ state.textContent="Updated "+new Date().toLocaleTimeString();if(text===last)return;last=text;
+ const runs=JSON.parse(text).runs;const main=document.querySelector("main");
+ const open=new Set([...main.querySelectorAll("details[open]")].map(d=>d.dataset.key));main.replaceChildren();
+ if(!runs.length)main.append(el("p","No results yet."));
+ for(const r of runs){main.append(el("h2",r.run));
+  main.append(el("p",`${r.right} of ${r.done} right · found ${r.found}/${r.flawed} flaws · ${r.false_alarms}/${r.clean} false alarms on clean tasks · ${r.no_answer} without an answer`));
+  const t=el("table"),h=el("tr");for(const c of["Task","Expected","Proven","Result","Time"])h.append(el("th",c));t.append(h);
+  for(const x of r.tasks){const row=el("tr"),c=el("td"),d=el("details");d.dataset.key=r.run+x.task_id;d.open=open.has(d.dataset.key);
+   d.append(el("summary",x.task_id));
+   for(const v of x.verdicts){d.append(el("p",(v.confirmed?"Proven: ":"Not proven: ")+v.flaw_class+". "+v.reason));if(v.exploit_script)d.append(el("pre",v.exploit_script))}
+   d.append(el("p","Tool calls: "+(x.tool_trace.map(s=>s.tool_name).join(", ")||"none")));
+   c.append(d);row.append(c,el("td",x.expected),el("td",x.predicted_flaws.join(", ")||"nothing"),el("td",x.right?"right":x.answered?"wrong":"no answer",x.right?"ok":"bad"),el("td",Math.round(x.duration_s)+" s"));t.append(row)}
+  main.append(t)}}
+load();setInterval(load,5000)</script></html>"""
+
+
+def expected_labels() -> dict[str, str]:
+    out = {}
+    for path in (REPO / "benchmark" / "tasks").glob("*/task.yaml"):
+        found = re.search(r"^expected_flaw: *(\S+)", path.read_text(encoding="utf-8"), re.M)
+        out[path.parent.name] = found[1] if found else "clean"
+    return out
+
+
+def results() -> dict:
+    labels, runs = expected_labels(), []
+    for path in sorted(RESULTS.rglob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True):
+        tasks = []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                continue  # still being written
+            rec["expected"] = labels.get(rec["task_id"], "unknown")
+            found = rec["predicted_flaws"]
+            calls = [s["tool_name"] for s in rec["tool_trace"]]
+            rec["answered"] = rec["mode"] != "agent-tools" or "submit_findings" in calls
+            rec["right"] = rec["answered"] and not found if rec["expected"] == "clean" else rec["expected"] in found
+            tasks.append(rec)
+        clean = [t for t in tasks if t["expected"] == "clean"]
+        flawed = [t for t in tasks if t["expected"] != "clean"]
+        runs.append({"run": str(path.relative_to(RESULTS).with_suffix("")), "done": len(tasks),
+                     "right": sum(t["right"] for t in tasks), "flawed": len(flawed), "found": sum(t["right"] for t in flawed),
+                     "clean": len(clean), "false_alarms": sum(bool(t["predicted_flaws"]) for t in clean),
+                     "no_answer": sum(not t["answered"] for t in tasks), "tasks": tasks})
+    return {"runs": runs}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        if self.path == "/":
+            body, kind = PAGE.encode(), "text/html; charset=utf-8"
+        elif self.path == "/api/results":
+            body, kind = json.dumps(results()).encode(), "application/json"
+        else:
+            self.send_error(404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args) -> None:
+        pass
+
+
+if __name__ == "__main__":
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8090
+    print(f"http://127.0.0.1:{port}/", flush=True)
+    ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()

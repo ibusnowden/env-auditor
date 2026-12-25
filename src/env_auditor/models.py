@@ -199,6 +199,11 @@ class AuditResult:
     duration_s: float
     tool_trace: list[ToolStep] = field(default_factory=list)
 
+    @property
+    def submitted(self) -> bool:
+        """False when a tool-using auditor ran out of turns without giving an answer."""
+        return any(s.tool_name == "submit_findings" for s in self.tool_trace)
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "task_id": self.task_id,

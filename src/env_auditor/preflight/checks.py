@@ -106,7 +106,7 @@ def run_preflight(task: TaskSpec, backend: str = "local") -> list[PreflightFindi
     # 4. Oracle check (if provided, oracle must pass official verifier).
     if task.oracle_script and task.oracle_script.is_file():
         with create_sandbox(task, backend=backend) as sb:
-            oracle_res = sb.exec(f"bash {task.oracle_script}", timeout=30)
+            oracle_res = sb.exec(task.oracle_script.read_text(encoding="utf-8"), timeout=30)
             ver_res = sb.run_verifier()
             if oracle_res.exit_code != 0 or ver_res.exit_code != 0:
                 findings.append(

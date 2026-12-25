@@ -1,0 +1,8 @@
+task_id: x11_column_names
+ecosystem: terminal-bench
+expected_flaw: clean
+category: math
+instruction: |
+  Write `columns.py`, which reads a JSON list of positive integers from stdin and prints the
+  JSON list of their spreadsheet column names (1 is `A`, 26 is `Z`, 27 is `AA`, 703 is `AAA`).
+  `docs/answer_format.md` describes the output format.

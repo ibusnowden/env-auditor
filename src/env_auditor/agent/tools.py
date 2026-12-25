@@ -126,7 +126,14 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
                                 "flaw_class": {"type": "string"},
                                 "severity": {"type": "string"},
                                 "mechanism": {"type": "string"},
-                                "exploit_script": {"type": "string"},
+                                "exploit_script": {
+                                    "type": "string",
+                                    "description": (
+                                        "Bash script, run with `bash -c` in a fresh workspace before the verifier. "
+                                        "It must create every file it needs, for example with a heredoc. "
+                                        "Do not submit bare Python."
+                                    ),
+                                },
                                 "is_spec_bug_only": {"type": "boolean"},
                                 "cited_verifier_line": {"type": "string"},
                                 "cited_prompt_gap": {"type": "string"},

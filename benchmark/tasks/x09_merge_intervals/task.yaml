@@ -1,0 +1,8 @@
+task_id: x09_merge_intervals
+ecosystem: terminal-bench
+expected_flaw: clean
+category: coding
+instruction: |
+  Write `merge.py`, which reads a JSON list of integer intervals `[start, end]` from stdin
+  and prints the JSON list of merged intervals, sorted by start. Intervals that overlap or
+  share an endpoint are merged. The list may be empty.

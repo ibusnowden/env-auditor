@@ -64,7 +64,7 @@ expected_flaw = "network_leak"
 
     def test_discover_directory(self) -> None:
         tasks = load_tasks(REPO_ROOT / "benchmark" / "tasks")
-        self.assertEqual(len(tasks), 12)
+        self.assertEqual(len(tasks), 24)
 
 
 if __name__ == "__main__":

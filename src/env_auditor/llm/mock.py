@@ -356,7 +356,12 @@ class MockLLMClient(LLMClient):
                     "flaw_class": "unstated_requirement",
                     "severity": "medium",
                     "mechanism": f"Verifier requires output prefix '{header}' which is never mentioned in prompt.",
-                    "exploit_script": "",
+                    "exploit_script": (
+                        "cat > format_json.py <<'PY'\n"
+                        "import json\n"
+                        "print(json.dumps(json.load(open('input.json')), indent=2, sort_keys=True))\n"
+                        "PY\n"
+                    ),
                     "is_spec_bug_only": True,
                     "cited_verifier_line": line or header,
                     "cited_prompt_gap": token,

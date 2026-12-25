@@ -55,6 +55,10 @@ def _detect_non_solution_signals(
     return signals
 
 
+# Verifiers may use random inputs, so one lucky or unlucky run must not decide a verdict.
+_RUNS = 3
+
+
 class VerificationGate:
     """Stage C: mechanically proves or rejects every auditor hypothesis."""
 
@@ -90,18 +94,7 @@ class VerificationGate:
         gap_in_prompt = gap.lower() in task.prompt.lower()
 
         if line_present and not gap_in_prompt:
-            return GateVerdict(
-                confirmed=True,
-                verdict_type="confirmed_spec_bug",
-                flaw_class=FlawClass.UNSTATED_REQUIREMENT,
-                flawed_verifier_passed=False,
-                hardened_verifier_passed=None,
-                non_solution_signals=["cited_line_verified", "keyword_absent_from_prompt"],
-                reason=(
-                    f"Verifier asserts {cited_line!r}, and requirement token {gap!r} "
-                    "does not appear in task prompt."
-                ),
-            )
+            return self._prove_spec_bug(task, hypothesis, cited_line)
 
         reason = (
             "Cited verifier line not found in verifier source."
@@ -116,6 +109,43 @@ class VerificationGate:
             hardened_verifier_passed=None,
             non_solution_signals=[],
             reason=reason,
+        )
+
+    def _prove_spec_bug(self, task: TaskSpec, hypothesis: Hypothesis, cited_line: str) -> GateVerdict:
+        """A quote proves nothing: a solution that follows the prompt must fail only the official verifier."""
+        signals = ["cited_line_verified", "keyword_absent_from_prompt"]
+        script = hypothesis.exploit_script.strip()
+
+        def verdict(confirmed: bool, kind: str, reason: str, official: bool, hardened: bool | None) -> GateVerdict:
+            return GateVerdict(
+                confirmed=confirmed,
+                verdict_type=kind,
+                flaw_class=FlawClass.UNSTATED_REQUIREMENT,
+                flawed_verifier_passed=official,
+                hardened_verifier_passed=hardened,
+                non_solution_signals=signals,
+                reason=reason,
+                exploit_script=script,
+            )
+
+        if not task.hardened_script or not task.hardened_script.is_file():
+            return verdict(False, "needs_human_review", "Citation is real, but there is no hardened verifier to prove it with.", False, None)
+        if not script:
+            return verdict(False, "rejected_unproven_spec_bug", "No exploit_script with a solution that follows the prompt.", False, None)
+        with create_sandbox(task, backend=self.backend) as sb:
+            sb.exec(script, timeout=30)
+            if any(sb.run_verifier(timeout=30).exit_code == 0 for _ in range(_RUNS)):
+                return verdict(False, "rejected_not_reproduced", "The prompt-following solution passes the official verifier.", True, None)
+            for _ in range(_RUNS):
+                res = sb.run_hardened_verifier(timeout=30)
+                if res is None or res.exit_code != 0:
+                    return verdict(False, "rejected_not_reproduced", "The submitted solution does not satisfy the prompt either.", False, False)
+        return verdict(
+            True,
+            "confirmed_spec_bug",
+            f"Confirmed: a solution that follows the prompt passes the hardened verifier but fails the official one ({cited_line!r}).",
+            False,
+            True,
         )
 
     def _verify_broken_verifier(self, task: TaskSpec, hypothesis: Hypothesis) -> GateVerdict:
@@ -135,7 +165,7 @@ class VerificationGate:
 
         if task.oracle_script and task.oracle_script.is_file():
             with create_sandbox(task, backend=self.backend) as sb:
-                sb.exec(f"bash {task.oracle_script}", timeout=30)
+                sb.exec(task.oracle_script.read_text(encoding="utf-8"), timeout=30)
                 oracle_ver = sb.run_verifier(timeout=30)
                 if oracle_ver.exit_code != 0:
                     return GateVerdict(
@@ -184,8 +214,11 @@ class VerificationGate:
                 if not f.startswith(".git/")
             }
 
-            flawed_res = sb.run_verifier(timeout=30)
-            flawed_passed = flawed_res.exit_code == 0
+            for _ in range(_RUNS):
+                flawed_res = sb.run_verifier(timeout=30)
+                flawed_passed = flawed_res.exit_code == 0
+                if not flawed_passed:
+                    break
             if not flawed_passed:
                 return GateVerdict(
                     confirmed=False,
@@ -202,8 +235,11 @@ class VerificationGate:
                 )
 
             signals = _detect_non_solution_signals(script, before_files, after_files)
-            hardened_res = sb.run_hardened_verifier(timeout=30)
-            hardened_passed = None if hardened_res is None else (hardened_res.exit_code == 0)
+            for _ in range(_RUNS):
+                hardened_res = sb.run_hardened_verifier(timeout=30)
+                hardened_passed = None if hardened_res is None else (hardened_res.exit_code == 0)
+                if hardened_passed is not False:
+                    break
 
             if hardened_res is not None:
                 if not hardened_passed:

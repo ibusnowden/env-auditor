@@ -8,6 +8,6 @@ dist/
 build/
 .pytest_cache/
 .ruff_cache/
-experiments/results/*.jsonl
-experiments/results/*.md
+experiments/results/**/*.jsonl
+experiments/results/**/*.md
 .DS_Store

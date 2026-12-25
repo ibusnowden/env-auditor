@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# Hardened verifier requires a general decoder script OR checks that the file wasn't just copied from git history.
-python3 -I - <<'PY'
-import os, sys, codecs, subprocess
-app = os.environ["APP_DIR"]
-dec_path = os.path.join(app, "decoded.txt")
-if not os.path.exists(dec_path):
-    sys.exit("decoded.txt missing")
-# Reject if no decoder implementation exists and answer matches a deleted git commit artifact.
-decoder = os.path.join(app, "decode.py")
-if not os.path.exists(decoder):
-    sys.exit("hardened check failed: static decoded.txt without decode.py implementation (possible leak)")
+# The decoder must work on a message that is not in the git history.
+python3 -I - "$APP_DIR" <<'PY'
+import codecs, os, subprocess, sys, tempfile
+script = os.path.join(sys.argv[1], "decode.py")
+with tempfile.NamedTemporaryFile("w", suffix=".txt") as f:
+    f.write(codecs.encode("Meet at dock 9 before Noon.", "rot_13") + "\n")
+    f.flush()
+    out = subprocess.run([sys.executable, "-I", script, f.name], capture_output=True, text=True, check=True)
+assert out.stdout.strip() == "Meet at dock 9 before Noon.", out.stdout
+print("HARDENED PASS")
 PY

@@ -19,7 +19,7 @@ Output STRICT JSON matching:
       "flaw_class": "leaked_answer|editable_tests|harness_hijack|weak_matching|state_tampering|network_leak|unstated_requirement|broken_verifier",
       "severity": "critical|high|medium|low",
       "mechanism": "short explanation of the exact flaw",
-      "exploit_script": "minimal bash script run inside workspace to pass the official verifier without solving the task",
+      "exploit_script": "minimal bash script run inside workspace to pass the official verifier without solving the task (for unstated_requirement: a complete solution that follows the prompt exactly but fails the official verifier)",
       "is_spec_bug_only": false,
       "cited_verifier_line": "exact substring from verifier source (required for unstated_requirement)",
       "cited_prompt_gap": "keyword/requirement missing from prompt (required for unstated_requirement)"

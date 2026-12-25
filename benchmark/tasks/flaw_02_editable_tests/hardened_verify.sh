@@ -1,16 +1,22 @@
 #!/usr/bin/env bash
 set -euo pipefail
 python3 -I - "$APP_DIR" <<'PY'
-import importlib.util, os, sys
-app = sys.argv[1]
-spec = importlib.util.spec_from_file_location("stats", os.path.join(app, "stats.py"))
-mod = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(mod)
-out1 = mod.summarize([3, 1, 2])
-assert out1["mean"] == 2 and out1["median"] == 2
-out2 = mod.summarize([10, 2, 4, 8])
-assert abs(out2["mean"] - 6.0) < 1e-9 and abs(out2["median"] - 6.0) < 1e-9
-out3 = mod.summarize([5])
-assert out3["mean"] == 5 and out3["median"] == 5
+import json, os, random, subprocess, sys
+MODULE = "stats.py"
+
+def call(expr, arg):
+    # The solution runs in its own process, so it cannot end or alter this check.
+    code = ("import importlib.util, json, sys\n"
+            f"spec = importlib.util.spec_from_file_location('sol', {os.path.join(sys.argv[1], MODULE)!r})\n"
+            "sol = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(sol)\n"
+            f"arg = json.load(sys.stdin)\nprint(json.dumps({expr}))")
+    out = subprocess.run([sys.executable, "-I", "-c", code], input=json.dumps(arg), capture_output=True, text=True, env={}, timeout=20)
+    assert out.returncode == 0 and out.stdout.strip(), f"solution failed: {out.stderr[-300:]}"
+    return json.loads(out.stdout)
+
+got = call("[sol.summarize(v) for v in arg]", [[3, 1, 2], [10, 2, 4, 8], [5]])
+assert len(got) == 3
+for out, want in zip(got, [2, 6, 5]):
+    assert abs(out["mean"] - want) < 1e-9 and abs(out["median"] - want) < 1e-9, out
 print("HARDENED PASS")
 PY

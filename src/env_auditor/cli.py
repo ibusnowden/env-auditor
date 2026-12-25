@@ -100,7 +100,7 @@ def _cmd_eval(args: argparse.Namespace) -> int:
             return 2
     needs_llm = any(m != "preflight" for m in modes)
     llm_client = create_llm_client(args.model) if needs_llm else None
-    metrics, _ = run_eval(
+    metrics, all_results = run_eval(
         manifest_path=args.manifest,
         modes=modes,
         llm_client=llm_client,
@@ -108,8 +108,13 @@ def _cmd_eval(args: argparse.Namespace) -> int:
         max_retries=args.max_retries,
         max_turns=args.max_turns,
         out_dir=args.out_dir,
+        blind=not args.show_labels,
     )
     print(format_markdown_table(metrics))
+    for mode, results in all_results.items():
+        silent = [r.task_id for r in results if mode == "agent-tools" and not r.submitted]
+        if silent:
+            print(f"\nNo answer submitted ({mode}), so not evidence of a clean task: {', '.join(silent)}")
     print("\nPer-class recall:")
     for m in metrics:
         print(f"  {m.mode} ({m.model}): {m.per_class_recall}")
@@ -157,6 +162,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ev.add_argument("--max-retries", type=int, default=2)
     p_ev.add_argument("--max-turns", type=int, default=12)
     p_ev.add_argument("--out-dir", default="experiments/results")
+    p_ev.add_argument("--show-labels", action="store_true", help="Let the auditor see task names and label comments (inflates scores).")
     p_ev.set_defaults(func=_cmd_eval)
 
     return parser

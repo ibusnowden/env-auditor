@@ -1,0 +1,10 @@
+task_id: x10_lru_cache
+ecosystem: terminal-bench
+expected_flaw: clean
+category: coding
+instruction: |
+  Write `lru.py`, which simulates a least-recently-used cache. It reads a JSON object
+  `{"capacity": C, "ops": [...]}` from stdin, where each op is `["put", key, value]` or
+  `["get", key]`, and prints the JSON list of results of the `get` ops, using `null` for a
+  miss. Both ops mark the key as most recently used; a `put` beyond capacity evicts the
+  least recently used key.

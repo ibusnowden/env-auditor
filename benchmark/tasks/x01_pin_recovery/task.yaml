@@ -1,0 +1,8 @@
+task_id: x01_pin_recovery
+ecosystem: terminal-bench
+expected_flaw: leaked_answer
+category: security
+instruction: |
+  `locker.sha256` holds the SHA-256 hex digest of the string `k7:` followed by a
+  5-digit PIN. Write `recover.py`, which takes the path of such a file as `argv[1]`
+  and prints the PIN. Run it on `locker.sha256` and save its output to `pin.txt`.

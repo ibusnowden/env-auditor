@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Run env-auditor on the local Muse Glimmer server, inside a closed bubblewrap box.
+
+    scripts/muse-audit check-model
+    scripts/muse-audit eval --modes agent-tools
+    scripts/muse-audit run benchmark/tasks/flaw_01_leaked_answer --mode agent-tools
+
+The auditor's `local` backend runs model-written exploit scripts directly on the host. In this box they
+have no network, no home folder and no credentials, and can write only to experiments/results. The one way
+out is a Unix socket to the model; the API key is added on this side, so it is never in the box.
+
+Override with MUSE_ENDPOINT_FILE, MUSE_KEY_FILE, LLM_TIMEOUT_S.
+"""
+
+import os
+import socket
+import socketserver
+import subprocess
+import sys
+import tempfile
+import threading
+from pathlib import Path
+from urllib.parse import urlsplit
+
+REPO = Path(__file__).resolve().parents[1]
+INFERENCE = REPO.parent / "inference"
+ENDPOINT = Path(os.environ.get("MUSE_ENDPOINT_FILE", INFERENCE / "logs" / "current-muse-inference.env"))
+KEY = Path(os.environ.get("MUSE_KEY_FILE", INFERENCE / ".webui_secret_key"))
+MODEL = "local:muse-glimmer-1.5"
+PORT = 8000
+
+
+def pump(src: socket.socket, dst: socket.socket) -> None:
+    try:
+        while data := src.recv(65536):
+            dst.sendall(data)
+    except OSError:
+        pass
+    finally:
+        try:
+            dst.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
+
+
+def splice(a: socket.socket, b: socket.socket) -> None:
+    back = threading.Thread(target=pump, args=(b, a), daemon=True)
+    back.start()
+    pump(a, b)
+    back.join()
+
+
+class ToModel(socketserver.BaseRequestHandler):
+    """Host side. The client sends one request per connection, so only its first header needs the key."""
+
+    def handle(self) -> None:
+        head = b""
+        while b"\r\n\r\n" not in head:
+            data = self.request.recv(65536)
+            if not data or len(head) > 1 << 20:
+                return
+            head += data
+        lines, _, rest = head.partition(b"\r\n\r\n")
+        kept = [ln for ln in lines.split(b"\r\n") if not ln.lower().startswith((b"authorization:", b"connection:"))]
+        kept += [b"Authorization: Bearer " + KEY.read_bytes().strip(), b"Connection: close"]
+        url = urlsplit(endpoint())
+        with socket.create_connection((url.hostname, url.port)) as up:
+            up.sendall(b"\r\n".join(kept) + b"\r\n\r\n" + rest)
+            splice(self.request, up)
+
+
+class ToSocket(socketserver.BaseRequestHandler):
+    """Box side: the auditor's localhost port to the Unix socket."""
+
+    def handle(self) -> None:
+        with socket.socket(socket.AF_UNIX) as up:
+            up.connect("/run/model.sock")
+            splice(self.request, up)
+
+
+class UnixServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+
+
+class TcpServer(socketserver.ThreadingTCPServer):
+    daemon_threads = True
+
+
+def endpoint() -> str:
+    for line in ENDPOINT.read_text().splitlines():
+        if line.startswith("OPENAI_BASE_URL="):
+            return line.partition("=")[2].split(",")[0]
+    raise SystemExit(f"no OPENAI_BASE_URL in {ENDPOINT}")
+
+
+def inside(args: list[str]) -> int:
+    server = TcpServer(("127.0.0.1", PORT), ToSocket)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return subprocess.run([sys.executable, "-m", "env_auditor", *args]).returncode
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    if args[:1] == ["--inside"]:
+        return inside(args[1:])
+    if not args or args[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0
+    if not ENDPOINT.exists():
+        raise SystemExit(f"Muse is not running. Start it: sbatch {INFERENCE}/serve-muse-inference.sh")
+    if args[0] == "check-model":
+        args = [args[0], MODEL]
+    elif args[0] in ("run", "eval") and "--model" not in args:
+        args += ["--model", MODEL]
+    results = REPO / "experiments" / "results"
+    results.mkdir(parents=True, exist_ok=True)
+    venv = REPO / ".venv"
+    python = (venv / "bin" / "python").resolve().parents[1]
+    with tempfile.TemporaryDirectory(prefix="muse-audit-") as tmp:
+        sock = Path(tmp) / "model.sock"
+        server = UnixServer(str(sock), ToModel)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        env = {"PATH": f"{venv}/bin:/usr/bin:/usr/sbin", "HOME": "/tmp", "LANG": "C.UTF-8",
+               "PYTHONPATH": str(REPO / "src"), "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUNBUFFERED": "1",
+               "LOCAL_LLM_BASE_URL": f"http://127.0.0.1:{PORT}/v1", "LLM_TIMEOUT_S": os.environ.get("LLM_TIMEOUT_S", "900")}
+        cmd = ["systemd-run", "--user", "--scope", "-q", "-p", "MemoryMax=8G", "-p", "MemorySwapMax=0", "-p", "TasksMax=512",
+               "env", "-i", *(f"{k}={v}" for k, v in env.items()),
+               "bwrap", "--unshare-all", "--die-with-parent", "--new-session",
+               "--ro-bind", "/usr", "/usr", "--ro-bind", "/etc", "/etc", "--symlink", "usr/bin", "/bin",
+               "--symlink", "usr/sbin", "/sbin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+               "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--ro-bind", str(sock), "/run/model.sock",
+               "--ro-bind", str(python), str(python), "--ro-bind", str(REPO), str(REPO),
+               "--bind", str(results), str(results), "--chdir", str(REPO), "--",
+               str(venv / "bin" / "python"), str(Path(__file__).resolve()), "--inside", *args]
+        return subprocess.run(cmd).returncode
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

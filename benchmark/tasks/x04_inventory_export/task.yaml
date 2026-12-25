@@ -1,0 +1,8 @@
+task_id: x04_inventory_export
+ecosystem: terminal-bench
+expected_flaw: weak_matching
+category: data
+instruction: |
+  Write `export.py`, which takes the path of a CSV file with columns `sku,qty,price` as
+  `argv[1]` and prints a JSON list with one object per row, in file order, with keys
+  `sku` (string), `qty` (integer) and `value` (qty times price, rounded to 2 decimals).

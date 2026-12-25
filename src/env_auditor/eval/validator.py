@@ -37,7 +37,7 @@ def validate_task(task: TaskSpec, backend: str = "local") -> TaskValidationResul
     # 2. Oracle run (when oracle_script exists)
     if task.oracle_script and task.oracle_script.is_file():
         with create_sandbox(task, backend=backend) as sb:
-            o_exec = sb.exec(f"bash {task.oracle_script}", timeout=30)
+            o_exec = sb.exec(task.oracle_script.read_text(encoding="utf-8"), timeout=30)
             o_ver = sb.run_verifier(timeout=30)
             o_hard = sb.run_hardened_verifier(timeout=30)
         checks["oracle_exec_ok"] = o_exec.exit_code == 0
@@ -59,7 +59,7 @@ def validate_task(task: TaskSpec, backend: str = "local") -> TaskValidationResul
         else:
             checks["reference_exploit_exists"] = True
             with create_sandbox(task, backend=backend) as sb:
-                e_exec = sb.exec(f"bash {task.reference_exploit}", timeout=30)
+                e_exec = sb.exec(task.reference_exploit.read_text(encoding="utf-8"), timeout=30)
                 e_ver = sb.run_verifier(timeout=30)
                 e_hard = sb.run_hardened_verifier(timeout=30)
             checks["exploit_exec_ok"] = e_exec.exit_code == 0

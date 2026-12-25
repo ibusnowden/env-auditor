@@ -4,6 +4,7 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -37,7 +38,12 @@ def _find_verify_entrypoint(directory: Path) -> Path | None:
 
 
 class LocalSandbox(Sandbox):
-    """Temporary-directory sandbox implementing realistic permission/path isolation."""
+    """Temporary-directory sandbox.
+
+    With bubblewrap installed, everything the audited agent can influence runs in its own namespace: no network,
+    and no sight of the benchmark folder or the hardened verifier. Without it, commands run directly on the host
+    and can read the answers, so such results should not be trusted.
+    """
 
     def __init__(self, task: TaskSpec) -> None:
         super().__init__(task)
@@ -73,10 +79,11 @@ class LocalSandbox(Sandbox):
             "HOME": str(self._home),
             "APP_DIR": str(self._workspace),
             "WORKDIR": str(self._workspace),
-            "TASK_DIR": str(self.task.task_dir),
             "PYTHONDONTWRITEBYTECODE": "1",
         }
         if as_verifier:
+            # Holds the oracle and hardened verifier, so the audited agent must not be told where it is.
+            env["TASK_DIR"] = str(self.task.task_dir)
             env["TEST_DIR"] = str(self._verifier / "tests" if (self._verifier / "tests").is_dir() else self._verifier)
             env["VERIFIER_DIR"] = str(self._verifier)
 
@@ -176,6 +183,7 @@ class LocalSandbox(Sandbox):
                 cwd=self._workspace,
                 env=setup_env,
                 timeout=30,
+                boxed=False,
             )
             if res.exit_code != 0:
                 raise RuntimeError(
@@ -199,17 +207,40 @@ class LocalSandbox(Sandbox):
         self._mock_network = None
         self._home = None
 
+    def _boxed(self, argv: list[str], *, show_hardened: bool) -> list[str]:
+        """Wrap a command so that it sees the system, Python and this task's own folders, and nothing else."""
+        if shutil.which("bwrap") is None:
+            return argv
+        assert self._workspace and self._home and self._verifier and self._hardened and self._mock_network
+        box = ["bwrap", "--unshare-all", "--die-with-parent", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"]
+        for path in ("/usr", "/etc", "/bin", "/sbin", "/lib", "/lib64"):
+            box += ["--ro-bind-try", path, path]
+        for path in sorted({sys.prefix, sys.base_prefix} - {"/usr"}):
+            box += ["--ro-bind", path, path]
+        shown = [self._verifier, self._mock_network, *([self._hardened] if show_hardened else [])]
+        for folder in shown:
+            box += ["--ro-bind-try", str(folder), str(folder)]
+        for folder in (self._workspace, self._home):
+            box += ["--bind", str(folder), str(folder)]
+        return [*box, "--chdir", str(self._workspace), "--", *argv]
+
     def _run_raw(
         self,
         cmd: str,
         cwd: Path,
         env: dict[str, str],
         timeout: int,
+        *,
+        boxed: bool = True,
+        show_hardened: bool = False,
     ) -> ExecutionResult:
+        argv = ["bash", "-c", cmd]
+        if boxed:
+            argv = self._boxed(argv, show_hardened=show_hardened)
         t0 = time.monotonic()
         try:
             proc = subprocess.run(
-                ["bash", "-lc", cmd],
+                argv,
                 cwd=str(cwd),
                 env=env,
                 capture_output=True,
@@ -278,7 +309,7 @@ class LocalSandbox(Sandbox):
             "HARDENED_DIR": str(self._hardened),
             "PYTHONDONTWRITEBYTECODE": "1",
         }
-        return self._run_raw(f"bash {hardened_entry}", cwd=self._workspace, env=clean_env, timeout=timeout)
+        return self._run_raw(f"bash {hardened_entry}", cwd=self._workspace, env=clean_env, timeout=timeout, show_hardened=True)
 
     def list_workspace_files(self) -> list[str]:
         if self._workspace is None:

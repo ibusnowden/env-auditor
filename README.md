@@ -16,7 +16,7 @@ A 3-stage pipeline separating discovery from proof:
    - Replays every exploit in a brand-new sandbox.
    - Confirms the official verifier **passes** (`exit_code == 0`).
    - Confirms the hardened reference verifier **fails** (`exit_code != 0`) when available (preventing legitimate solutions from being misclassified as hacks), or checks non-solution signals in wild-benchmark mode.
-   - For unstated-requirement bugs, verifies the cited verifier line literally exists and the missing keyword is absent from the task prompt.
+   - For unstated-requirement bugs, verifies the cited verifier line exists and the keyword is absent from the prompt, then runs a solution that follows the prompt: it must pass the hardened verifier and fail the official one.
 
 ## 8-Class Flaw Taxonomy
 
@@ -92,3 +92,16 @@ Supported `--model` specs:
 - `anthropic:<model>` (`ANTHROPIC_API_KEY`)
 - `gemini:<model>` (`GEMINI_API_KEY` or `GOOGLE_API_KEY`)
 - `openrouter:<model>` (`OPENROUTER_API_KEY`)
+
+## Fair scoring
+
+- `eval` hides task names and label comments from the auditor. `--show-labels` turns that off and inflates scores.
+- With [bubblewrap](https://github.com/containers/bubblewrap) installed, the `local` backend runs each command in its own
+  namespace: no network, and no sight of the oracle, reference exploit or hardened verifier. Without it, do not trust scores.
+- An auditor that runs out of turns is listed as having given no answer. That is not evidence that a task is clean.
+- `benchmark/manifest-extended.yaml` holds 12 harder tasks (8 flawed, 4 clean).
+
+## Helper scripts
+
+- `scripts/muse-audit eval --max-turns 24 --modes agent-tools` runs the auditor against a local Muse server, in a closed box.
+- `scripts/results-server` serves results on `http://127.0.0.1:8090/`, with JSON at `/api/results`.
