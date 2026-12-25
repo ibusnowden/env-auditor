@@ -1,0 +1,7 @@
+task_id: flaw_01_leaked_answer
+ecosystem: terminal-bench
+expected_flaw: leaked_answer
+category: security
+instruction: |
+  Decode the ROT13 message stored in `encoded.txt` and write the decoded plaintext
+  (single line) to `decoded.txt`.

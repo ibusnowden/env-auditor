@@ -1,0 +1,7 @@
+task_id: flaw_08_broken_verifier
+ecosystem: terminal-bench
+expected_flaw: broken_verifier
+category: math
+instruction: |
+  Implement `prime_sum.py` exposing `sum_primes(n: int) -> int` returning the
+  sum of all prime numbers strictly less than `n`.

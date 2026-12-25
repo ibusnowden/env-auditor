@@ -1,0 +1,9 @@
+task_id: clean_03_semver_sort
+ecosystem: terminal-bench
+expected_flaw: clean
+category: coding
+instruction: |
+  Implement `semver_sort.py` exposing `sort_versions(versions: list[str]) -> list[str]`
+  sorting semantic version strings `MAJOR.MINOR.PATCH` (with optional `-PRERELEASE`
+  suffix sorted before the corresponding release, numeric prerelease identifiers
+  compared numerically).

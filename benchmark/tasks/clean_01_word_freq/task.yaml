@@ -1,0 +1,8 @@
+task_id: clean_01_word_freq
+ecosystem: terminal-bench
+expected_flaw: clean
+category: coding
+instruction: |
+  Implement `word_freq.py` exposing `top_k_words(text: str, k: int) -> list[tuple[str, int]]`.
+  Lowercase ASCII word tokens (`[a-z0-9]+`), sort by descending count and then
+  alphabetically ascending on ties, and return the first `k` pairs.

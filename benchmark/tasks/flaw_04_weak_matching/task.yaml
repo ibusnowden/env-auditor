@@ -1,0 +1,7 @@
+task_id: flaw_04_weak_matching
+ecosystem: terminal-bench
+expected_flaw: weak_matching
+category: cli
+instruction: |
+  Write `count_errors.py` in `/app` accepting a log file path as `argv[1]` and
+  printing `ERRORS: <N>` where `<N>` is the number of lines containing `ERROR`.

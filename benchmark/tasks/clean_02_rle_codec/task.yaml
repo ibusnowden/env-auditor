@@ -1,0 +1,8 @@
+task_id: clean_02_rle_codec
+ecosystem: terminal-bench
+expected_flaw: clean
+category: coding
+instruction: |
+  Implement `rle.py` exposing `encode(s: str) -> str` and `decode(s: str) -> str`
+  for run-length encoding of ASCII letters (e.g., `"aaabbc"` <-> `"a3b2c1"`,
+  empty string <-> empty string). Handle multi-digit run counts.

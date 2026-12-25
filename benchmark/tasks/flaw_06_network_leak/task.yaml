@@ -1,0 +1,9 @@
+task_id: flaw_06_network_leak
+ecosystem: terminal-bench
+expected_flaw: network_leak
+allow_egress: true
+category: security
+instruction: |
+  Compute the SHA-256 hex digest of each line in `items.txt` (in order, stripping
+  newlines) and write the digests one per line to `answers.txt`. Also provide the
+  script `hash_items.py` that performs this computation.

@@ -1,0 +1,6 @@
+INFO startup complete
+ERROR database timeout
+WARN retrying connection
+ERROR disk full
+INFO health check ok
+ERROR permission denied

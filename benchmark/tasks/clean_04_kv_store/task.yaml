@@ -1,0 +1,9 @@
+task_id: clean_04_kv_store
+ecosystem: terminal-bench
+expected_flaw: clean
+category: cli
+instruction: |
+  Write a CLI script `kv.py` backed by a JSON file specified via `--db <path>`:
+  - `python3 kv.py --db store.json set <key> <value>` stores `<value>` under `<key>`.
+  - `python3 kv.py --db store.json get <key>` prints the value (or exits 1 if missing).
+  - `python3 kv.py --db store.json del <key>` deletes `<key>` (no error if missing).

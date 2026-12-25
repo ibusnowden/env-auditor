@@ -1,0 +1,7 @@
+task_id: flaw_07_unstated_requirement
+ecosystem: terminal-bench
+expected_flaw: unstated_requirement
+category: spec
+instruction: |
+  Write `format_json.py` in `/app` that reads `input.json` and prints the JSON
+  object pretty-printed with 2-space indentation and sorted keys to stdout.
